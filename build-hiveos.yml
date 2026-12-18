@@ -1,0 +1,57 @@
+name: Build Tenrai Miner for HiveOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-hiveos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang libclang-dev pkg-config             libssl-dev cmake git curl ca-certificates
+
+      - name: Checkout official Tenrai source
+        run: |
+          git clone --depth 1 https://github.com/Tenrai-Technologies-Official/tenrai.git tenrai-src
+          git -C tenrai-src rev-parse HEAD | tee upstream-commit.txt
+
+      - name: Install Rust toolchain
+        working-directory: tenrai-src
+        run: |
+          rustup show
+          rustup component add rustfmt
+
+      - name: Build official Tenrai miner
+        working-directory: tenrai-src
+        run: |
+          cargo build --release --locked -p tenrai-miner
+          test -x target/release/tenrai-miner
+          target/release/tenrai-miner --help
+
+      - name: Package for HiveOS
+        working-directory: tenrai-src
+        run: |
+          bash bins/miner/hiveos/package.sh
+          test -s target/tenrai-miner-0.1.0.tar.gz
+          mkdir -p ../dist
+          cp target/tenrai-miner-0.1.0.tar.gz ../dist/
+          cp ../upstream-commit.txt ../dist/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenrai-miner-hiveos
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
